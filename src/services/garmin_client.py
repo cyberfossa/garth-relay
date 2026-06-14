@@ -191,10 +191,17 @@ class GarminClient:
                 end_date=end_date.isoformat(),
             )
             path = f"/bloodpressure-service/bloodpressure/range/{start_date.isoformat()}/{end_date.isoformat()}"
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                "Accept": "application/json, text/plain, */*",
+                "di-backend": "connectapi.garmin.com",
+                "Referer": "https://connect.garmin.com/modern/health-stats/blood-pressure",
+            }
             response = await asyncio.to_thread(
                 self._client.connectapi,
                 path,
                 method="GET",
+                headers=headers,
             )
             logger.info(f"Raw Garmin blood pressure range response: type={type(response)}, content={response}")
             result: list[dict[str, Any]] = []
