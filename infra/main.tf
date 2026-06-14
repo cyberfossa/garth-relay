@@ -26,7 +26,8 @@ locals {
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
     "artifactregistry.googleapis.com",
-    "health.googleapis.com"
+    "health.googleapis.com",
+    "cloudtrace.googleapis.com"
   ]
 }
 
@@ -142,6 +143,13 @@ resource "google_project_iam_member" "firestore_user" {
   member  = "serviceAccount:${google_service_account.cloud_run_sa.email}"
 }
 
+# Grant Cloud Trace Agent access to the Cloud Run service account
+resource "google_project_iam_member" "cloud_run_trace_agent" {
+  project = var.project_id
+  role    = "roles/cloudtrace.agent"
+  member  = "serviceAccount:${google_service_account.cloud_run_sa.email}"
+}
+
 # Grant Secret Manager access to the Cloud Run service account
 resource "google_secret_manager_secret_iam_member" "secret_access" {
   for_each  = google_secret_manager_secret.secrets
@@ -241,6 +249,11 @@ resource "google_cloud_run_v2_service" "app" {
       env {
         name  = "APP_GCP_PROJECT_ID"
         value = var.project_id
+      }
+
+      env {
+        name  = "APP_OTEL_ENABLED"
+        value = "true"
       }
 
       env {

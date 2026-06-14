@@ -24,6 +24,7 @@ from src.routes.webhooks import create_webhooks_router
 from src.services.garmin_client import GarminClient
 from src.services.google_health_client import GoogleHealthAPIClient
 from src.services.sync_orchestrator import SyncOrchestrator
+from src.telemetry import setup_telemetry
 from src.templates_config import create_templates, get_app_version
 
 setup_logging()
@@ -71,6 +72,9 @@ def _create_app() -> FastAPI:  # noqa: PLR0915
         version=get_app_version(),
         lifespan=lifespan,
     )
+
+    if config.otel_enabled:
+        setup_telemetry(application, config.gcp_project_id)
 
     application.mount("/static", StaticFiles(directory="src/static"), name="static")
 

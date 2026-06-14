@@ -1,8 +1,10 @@
 import logging
 import logging.config
+import os
 from collections.abc import MutableMapping
 
 import structlog
+from opentelemetry import trace
 
 from src.config import get_config
 
@@ -22,6 +24,29 @@ def rename_fields_for_gcp(
         event_dict["line_number"] = event_dict.pop("lineno")
     if "func_name" in event_dict:
         event_dict["function"] = event_dict.pop("func_name")
+    return event_dict
+
+
+def add_otel_trace_context(
+    _logger: object,
+    _method_name: str,
+    event_dict: MutableMapping[str, object],
+) -> MutableMapping[str, object]:
+    try:
+        span = trace.get_current_span()
+        if span and span.is_recording():
+            ctx = span.get_span_context()
+            if ctx.is_valid:
+                project_id = os.getenv("APP_GCP_PROJECT_ID")
+                trace_id_hex = format(ctx.trace_id, "032x")
+                if project_id:
+                    event_dict["logging.googleapis.com/trace"] = f"projects/{project_id}/traces/{trace_id_hex}"
+                else:
+                    event_dict["logging.googleapis.com/trace"] = trace_id_hex
+                event_dict["logging.googleapis.com/spanId"] = format(ctx.span_id, "016x")
+                event_dict["logging.googleapis.com/trace_sampled"] = ctx.trace_flags.sampled
+    except Exception:
+        pass
     return event_dict
 
 
@@ -63,6 +88,7 @@ def setup_logging() -> None:
             }
         ),
         rename_fields_for_gcp,
+        add_otel_trace_context,
         structlog.processors.EventRenamer("message"),
         structlog.processors.JSONRenderer(),
     ]
