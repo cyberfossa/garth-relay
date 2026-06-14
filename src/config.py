@@ -19,6 +19,7 @@ class AppConfig:
 
     debug: bool = environ.bool_var(default=False)
     log_level: str = environ.var(default="INFO")
+    otel_enabled: bool = environ.bool_var(default=False)
     gcp_project_id: str = environ.var(default="")
     encryption_key: str = environ.var(default="")
     jwt_secret_key: str = environ.var(default="")
