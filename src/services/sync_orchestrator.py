@@ -313,18 +313,12 @@ class SyncOrchestrator:
     ) -> tuple[list[dict[str, Any]] | None, SyncResult | None]:
         try:
             logger.info(
-                "Fetching existing Garmin blood pressures",
-                user_id=user_id,
-                start_date=start_date.isoformat(),
-                end_date=end_date.isoformat(),
+                f"Fetching existing Garmin blood pressures for user_id={user_id} from start_date={start_date.isoformat()} to end_date={end_date.isoformat()}"
             )
             garmin = GarminClient.create_for_user(user_id, self.db.db, self.encryptor)
             existing_bps = await garmin.fetch_existing_blood_pressures(start_date, end_date)
             logger.info(
-                "Fetched existing Garmin blood pressures",
-                user_id=user_id,
-                count=len(existing_bps),
-                sample=existing_bps[:2] if existing_bps else [],
+                f"Fetched existing Garmin blood pressures count={len(existing_bps)} for user_id={user_id}: {existing_bps}"
             )
             return existing_bps, None
         except GarminSessionExpiredError as exc:
@@ -346,25 +340,26 @@ class SyncOrchestrator:
         tolerance = timedelta(minutes=DEDUP_TOLERANCE_MINUTES)
 
         logger.info(
-            "Starting blood pressure deduplication",
-            omron_count=len(omron_bps),
-            existing_count=len(existing_bps),
+            f"Starting blood pressure deduplication: omron_count={len(omron_bps)}, existing_count={len(existing_bps)}"
         )
 
         if existing_bps and all("measurementTimestampGMT" not in m for m in existing_bps):
             logger.warning(
-                "Garmin blood pressure records found, but none contain 'measurementTimestampGMT' key",
-                sample_keys=list(existing_bps[0].keys()) if existing_bps else [],
+                f"Garmin blood pressure records found, but none contain 'measurementTimestampGMT' key! Sample keys: {list(existing_bps[0].keys()) if existing_bps else []}"
             )
 
         for omron_m in omron_bps:
             omron_ts = omron_m.measurementDate / 1000
             omron_utc = datetime.fromtimestamp(omron_ts, tz=UTC)
+            logger.info(
+                f"Checking Omron measurement: timestamp_utc={omron_utc.isoformat()}, systolic={omron_m.systolic}, diastolic={omron_m.diastolic}"
+            )
 
             duplicate = False
             for garmin_m in existing_bps:
                 g_ts_str = garmin_m.get("measurementTimestampGMT")
                 if not g_ts_str:
+                    logger.info(f"Garmin record has no measurementTimestampGMT key: {garmin_m}")
                     continue
                 try:
                     g_dt = datetime.fromisoformat(g_ts_str.replace("Z", "+00:00"))
@@ -372,26 +367,23 @@ class SyncOrchestrator:
                         g_dt = g_dt.replace(tzinfo=UTC)
 
                     diff = abs(g_dt - omron_utc)
+                    logger.info(
+                        f"Comparing with Garmin record: timestamp_utc={g_dt.isoformat()}, systolic={garmin_m.get('systolic')}, diastolic={garmin_m.get('diastolic')}, diff_minutes={diff.total_seconds() / 60}"
+                    )
                     if diff <= tolerance:
                         duplicate = True
                         logger.info(
-                            "Found duplicate blood pressure measurement",
-                            timestamp=g_dt.isoformat(),
-                            systolic=omron_m.systolic,
-                            diastolic=omron_m.diastolic,
-                            diff_minutes=diff.total_seconds() / 60,
+                            f"Matched duplicate blood pressure measurement: timestamp={g_dt.isoformat()}, diff_minutes={diff.total_seconds() / 60}"
                         )
                         break
-                except ValueError:
+                except ValueError as err:
+                    logger.warning(f"Failed to parse Garmin timestamp '{g_ts_str}': {err}")
                     continue
 
             if not duplicate:
                 new_measurements.append(omron_m)
                 logger.info(
-                    "Measurement is new (not duplicated)",
-                    timestamp=omron_utc.isoformat(),
-                    systolic=omron_m.systolic,
-                    diastolic=omron_m.diastolic,
+                    f"Measurement is new (not duplicated): timestamp={omron_utc.isoformat()}, systolic={omron_m.systolic}, diastolic={omron_m.diastolic}"
                 )
         return new_measurements
 
