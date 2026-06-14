@@ -196,6 +196,7 @@ class GarminClient:
                 path,
                 method="GET",
             )
+            logger.info(f"Raw Garmin blood pressure range response: type={type(response)}, content={response}")
             result: list[dict[str, Any]] = []
             if isinstance(response, dict) and "measurementSummaries" in response:
                 for summary in response["measurementSummaries"]:
