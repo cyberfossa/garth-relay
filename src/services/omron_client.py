@@ -708,7 +708,7 @@ class OmronConnect2(OmronConnect):
                         diastolic=m["diastolic"],
                         pulse=m["pulse"],
                         measurementDate=measurementDate,
-                        timeZone=datetime.timezone(datetime.timedelta(minutes=int(m["timeZone"]) // 60)),
+                        timeZone=datetime.timezone(datetime.timedelta(seconds=int(m["timeZone"]))),
                         irregularHB=int(m["irregularHB"]) != 0,
                         movementDetect=int(m["movementDetect"]) != 0,
                         cuffWrapDetect=int(m["cuffWrapDetect"]) != 0,
@@ -723,7 +723,7 @@ class OmronConnect2(OmronConnect):
                     wm = WeightMeasurement(
                         weight=weight,
                         measurementDate=measurementDate,
-                        timeZone=datetime.timezone(datetime.timedelta(minutes=int(m["timeZone"]) // 60)),
+                        timeZone=datetime.timezone(datetime.timedelta(seconds=int(m["timeZone"]))),
                         bmiValue=m["bmiValue"],
                         bodyFatPercentage=m["bodyFatPercentage"],
                         restingMetabolism=m["restingMetabolism"],

@@ -312,8 +312,20 @@ class SyncOrchestrator:
         self, user_id: str, start_date: date, end_date: date
     ) -> tuple[list[dict[str, Any]] | None, SyncResult | None]:
         try:
+            logger.info(
+                "Fetching existing Garmin blood pressures",
+                user_id=user_id,
+                start_date=start_date.isoformat(),
+                end_date=end_date.isoformat(),
+            )
             garmin = GarminClient.create_for_user(user_id, self.db.db, self.encryptor)
             existing_bps = await garmin.fetch_existing_blood_pressures(start_date, end_date)
+            logger.info(
+                "Fetched existing Garmin blood pressures",
+                user_id=user_id,
+                count=len(existing_bps),
+                sample=existing_bps[:2] if existing_bps else [],
+            )
             return existing_bps, None
         except GarminSessionExpiredError as exc:
             _ = self.db.update_user_status(user_id, "needs_reauth")
@@ -333,6 +345,18 @@ class SyncOrchestrator:
         new_measurements = []
         tolerance = timedelta(minutes=DEDUP_TOLERANCE_MINUTES)
 
+        logger.info(
+            "Starting blood pressure deduplication",
+            omron_count=len(omron_bps),
+            existing_count=len(existing_bps),
+        )
+
+        if existing_bps and all("measurementTimestampGMT" not in m for m in existing_bps):
+            logger.warning(
+                "Garmin blood pressure records found, but none contain 'measurementTimestampGMT' key",
+                sample_keys=list(existing_bps[0].keys()) if existing_bps else [],
+            )
+
         for omron_m in omron_bps:
             omron_ts = omron_m.measurementDate / 1000
             omron_utc = datetime.fromtimestamp(omron_ts, tz=UTC)
@@ -346,14 +370,29 @@ class SyncOrchestrator:
                     g_dt = datetime.fromisoformat(g_ts_str.replace("Z", "+00:00"))
                     if g_dt.tzinfo is None:
                         g_dt = g_dt.replace(tzinfo=UTC)
-                    if abs(g_dt - omron_utc) <= tolerance:
+
+                    diff = abs(g_dt - omron_utc)
+                    if diff <= tolerance:
                         duplicate = True
+                        logger.info(
+                            "Found duplicate blood pressure measurement",
+                            timestamp=g_dt.isoformat(),
+                            systolic=omron_m.systolic,
+                            diastolic=omron_m.diastolic,
+                            diff_minutes=diff.total_seconds() / 60,
+                        )
                         break
                 except ValueError:
                     continue
 
             if not duplicate:
                 new_measurements.append(omron_m)
+                logger.info(
+                    "Measurement is new (not duplicated)",
+                    timestamp=omron_utc.isoformat(),
+                    systolic=omron_m.systolic,
+                    diastolic=omron_m.diastolic,
+                )
         return new_measurements
 
     async def _upload_bps_to_garmin(self, user_id: str, bps: list[BPMeasurement]) -> tuple[int, SyncResult | None]:
@@ -433,7 +472,7 @@ class SyncOrchestrator:
         assert omron_bps is not None
 
         start_date = (now - timedelta(days=SYNC_WINDOW_DAYS)).date()
-        end_date = now.date()
+        end_date = now.date() + timedelta(days=1)
         existing_bps, garmin_fetch_error = await self._fetch_existing_garmin_bps(user_id, start_date, end_date)
         if garmin_fetch_error:
             return garmin_fetch_error
